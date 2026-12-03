@@ -1,0 +1,86 @@
+<!doctype html><html lang=en-AU><head><meta charset=utf-8><meta content="width=device-width,initial-scale=1" name=viewport><meta content="light dark" name=color-scheme><title>I cut Zsh load time from 400ms to 30ms - ~zern</title><meta content="The personal website for Zernoshka, a software engineer." name=description><meta content=Zernoshka name=author><link href=https://zern.dev/style.css rel=stylesheet><link href=https://zern.dev/favicon.svg rel=icon type=image/svg+xml><body><main><header><h1><a href=/ title=zern.dev> <span aria-hidden=true>~/</span>zernoshka<span aria-hidden=true> $ <span class=cursor>█</span></span> </a></h1></header><section class=section><div class=container><p class=subtitle><time>2025-06-23</time><h1 class=title>I cut Zsh load time from 400ms to 30ms</h1><article id=post><p>More accurately, I reduced my ZSH startup time from <strong>~412ms</strong> to <strong>~28ms</strong>.<p>I had noticed that it was unbearably slow, both in rendering the prompt and starting new shells.<p>I also have never used Oh-My-ZSH, because I never felt the need for it, and it has a reputation for having abysmal performance. So by all accounts, it should have been much faster than this.<h2 id=profiling>Profiling</h2><p>Whenever you're measuring anything, it's important not to eyeball it. In this case, we can profile ZSH using a simple one-liner.<p>Startup felt slow and tedious. But we need to make sure we properly measure. I reverted my performance commits and found that ZSH takes <strong><del>412ms</del></strong> to start using:<pre><code data-lang=sh>time zsh -i -c exit
+</code></pre><p>I then used the following to profile which exact parts of my ZSH were taking the most time:<pre><code data-lang=sh>zmodload zsh/zprof
+# ...
+zprof
+</code></pre><p>I'll spare the details for brevity; but here's what made the biggest difference...<h2 id=replace-nvm-with-fnm>Replace <code>nvm</code> with <code>fnm</code></h2><p>Replacing <code>nvm</code> with <a rel="noopener noreferrer" title="See the GitHub repository for fnm." class=entry href=https://github.com/schniz/fnm target=github><code>fnm</code> <sup class=yellow>gh</sup></a> was the single biggest improvement, because the majority of the startup time was taken by evaluating <code>nvm</code>.<h2 id=changed-from-a-custom-prompt-to-starship>Changed from a custom prompt to Starship</h2><p>I had created a complex ZSH PS1 prompt that got the working directory, and called <code>git</code> a bunch of times. This was extremely slow.<p><a href=https://zern.dev/writings/speed-up-zsh/starship.rs>Starship</a> renders almost instantly. Its hooks into git use the gitoxide crate, which is much faster than calling the <code>git</code> command and parsing its output.<h2 id=pre-cached-evaluated-scripts>Pre-cached evaluated scripts</h2><p>I use <a href=https://zern.dev/writings/speed-up-zsh/chezmoi.io>Chezmoi</a> to patch my dotfiles from my Git repository using a command. Its powerful templating and scripting features make it incredible for declaratively provisioning packages and configuration across multiple machines and operating systems.<p>Using Chezmoi allows us to pre-compute the output of a lot of things we'd otherwise <em>eval</em> in our <code>.zshrc</code> or <code>.zprofile</code>.<p>For example, Homebrew requires evaluation to set a bunch of environment variables. Here is a cross-platform (Mac OS and Linux) snippet that can pre-compute it:<pre><code data-lang=sh>
+{{- if lookPath "/opt/homebrew/bin/brew" }}
+{{ output "/opt/homebrew/bin/brew" "shellenv" | trim }}
+{{- end }}
+{{- if lookPath "/home/linuxbrew/.linuxbrew/bin/brew" }}
+{{ output "/home/linuxbrew/.linuxbrew/bin/brew" "shellenv" | trim }}
+{{- end }}
+
+</code></pre><p>I love using Atuin to sync shell history, which can also be pre-computed:<pre><code data-lang=sh>
+{{- if lookPath "atuin" }}
+{{ output "zsh" "-c" "atuin init zsh" | trim }}
+{{- end }}
+
+</code></pre><p>Finally, even Starship can be pre-computed:<pre><code data-lang=sh>
+{{- if lookPath "starship" -}}
+{{ output "starship" "init" "zsh" "--print-full-init" | trim }}
+{{- end -}}
+
+</code></pre><p>And we can also pre-compute <code>fnm</code>:<pre><code data-lang=sh># fnm zsh
+#
+# Using Chezmoi templating, caches the evaluation of fnm's init command for performance.
+
+{{- if lookPath "fnm" }}
+{{ output "zsh" "-c" "fnm env --use-on-cd --shell zsh --version-file-strategy=recursive" | trim }}
+{{- end }}
+
+</code></pre><h2 id=cache-path>Cache <code>$PATH</code></h2><p>I also make heavy use of caching for many of the tools that need to be added to the <code>$PATH</code> environment variable. Usually these will give you a command to evaluate in your <code>.zshrc</code> or <code>.zprofile</code> which will add them to <code>$PATH</code>. But by caching the value, we skip all that:<pre><code data-lang=sh>export GOPATH="${XDG_DATA_HOME:-$HOME/.local/share}/go"
+
+# path is an array that zsh syncs with the PATH environment variable
+path=(
+	$path
+	~/.local/bin
+	~/bin
+	~/.cargo/bin
+	~/.bun
+	~/.atuin/bin
+	$XDG_CONFIG_HOME/git/bin
+	$XDG_DATA_HOME/uv/tools
+	$GOPATH/bin
+  	$HOMEBREW_PREFIX/opt/rustup/bin
+  	$HOMEBREW_PREFIX/opt/clamav/bin
+	$HOMEBREW_PREFIX/opt/omnisharp/bin
+	$HOMEBREW_PREFIX/opt/postgresql@17/bin
+	$HOMEBREW_PREFIX/bin
+	$HOMEBREW_PREFIX/sbin
+	/usr/local/go/bin
+	/snap/bin
+	/usr/bin
+	/usr/local/bin
+	/bin
+  	/usr/sbin
+  	/sbin
+)
+
+export RUSTUP_HOME="$XDG_DATA_HOME/rustup"
+export CARGO_HOME="$XDG_DATA_HOME/cargo"
+export DOCKER_CONFIG="$XDG_CONFIG_HOME/docker"
+export SHELL="$HOMEBREW_PREFIX/bin/zsh"
+
+export LANG="en_AU.UTF-8"
+export LC_ALL="en_AU.UTF-8"
+</code></pre><h2 id=cache-zcompdump-file>Cache .zcompdump file</h2><p>Thanks to <a href=https://gist.github.com/ctechols/ca1035271ad134841284 rel=external>the author of this awesome gist</a>, I found that I can pre-compute the <em>.zcompdump</em> file daily.<pre><code data-lang=sh># On slow systems, checking the cached .zcompdump file to see if it must be
+# regenerated adds a noticable delay to zsh startup.  This little hack restricts
+# it to once a day.  It should be pasted into your own completion file.
+#
+# The globbing is a little complicated here:
+# - '#q' is an explicit glob qualifier that makes globbing work within zsh's [[ ]] construct.
+# - 'N' makes the glob pattern evaluate to nothing when it doesn't match (rather than throw a globbing error)
+# - '.' matches "regular files"
+# - 'mh+24' matches files (or directories or whatever) that are older than 24 hours.
+#
+# From: https://gist.github.com/ctechols/ca1035271ad134841284
+autoload -Uz compinit
+if [[ -n ${ZDOTDIR}/.zcompdump(#qN.mh+24) ]]; then
+	compinit;
+else
+	compinit -C;
+fi;
+</code></pre><h2 id=final-profile>Final profile</h2><p>With all the above changes combined, we come to a mere <strong>~28ms</strong>. Amazing!<p>Before<pre><code data-lang=sh>zsh -i -c exit  0.21s user 0.22s system 120% cpu 0.412 total
+</code></pre><p>After<pre><code data-lang=sh>zsh -i -c exit  0.02s user 0.01s system 101% cpu 0.028 total
+</code></pre><p>Anecdotally, it feels <em>snappy</em>; very satisfying for my primordial lizard brain.<h2 id=busting-cache>Busting cache</h2><p>Because it's Chezmoi, the cache can be busted by simply running:<pre><code data-lang=sh>chezmoi apply
+</code></pre><p>And all values are re-computed.<h2 id=conclusion>Conclusion</h2><p>What did we learn? First, measure when optimising for a metric. Second, caching at the right time drastically improves performance. For me, this is when I provision my dotfiles. If I haven't updated anything or made any changes, chances are that nothing needs to be re-evalated.<p>My dotfiles are available on GitHub <a rel="noopener noreferrer" title="See the GitHub repository for dotfiles." class=entry href=https://github.com/zernoshka/dotfiles target=github> <sup class=yellow>gh</sup></a> .</article><script async crossorigin issue-term=pathname label=discussion repo=zernoshka/zernoshka.github.io src=https://utteranc.es/client.js theme=github-dark></script></div></section></main><footer><p>© 2026 · zernoshka, meaning little kernel in my ancestral language.</footer>

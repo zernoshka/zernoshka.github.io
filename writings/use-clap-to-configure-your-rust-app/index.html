@@ -1,0 +1,26 @@
+<!doctype html><html lang=en-AU><head><meta charset=utf-8><meta content="width=device-width,initial-scale=1" name=viewport><meta content="light dark" name=color-scheme><title>Clap is perfect for configuring a web service - ~zern</title><meta content="The personal website for Zernoshka, a software engineer." name=description><meta content=Zernoshka name=author><link href=https://zern.dev/style.css rel=stylesheet><link href=https://zern.dev/favicon.svg rel=icon type=image/svg+xml><body><main><header><h1><a href=/ title=zern.dev> <span aria-hidden=true>~/</span>zernoshka<span aria-hidden=true> $ <span class=cursor>█</span></span> </a></h1></header><section class=section><div class=container><p class=subtitle><time>2025-06-15</time><h1 class=title>Clap is perfect for configuring a web service</h1><article id=post><p>While building a Rust web service, I wanted to better way to configure it on both production and my local development environment. In the development environment, I just want reasonable default values with the ability to override them with command-line arguments if I need to. But on production, configuration should propagate itself through environment variables.<p>The problem was that I could not find a crate that would do this both effectively and in an ergonomic way. Just as I was about to begin writing my own, I realised that the <em>clap</em> crate lets you add an <em>env</em> flag to each derive attribute. So Clap isn't just for parsing command-line arguments; by deriving Parser on my config struct and setting env and default_value attributes, I got a clean and predictable precedence: command-line > env var > default.<p>Here's a simple example:<pre><code data-lang=rs>use clap::Parser;
+
+#[derive(Parser)]
+#[command(name = &"My HTTP Server")]
+#[command(version, about, long_about = None)]
+struct Config {
+
+	/// Designates HOST IP address for the API
+	#[arg(long, env, default_value = &"127.0.0.1")]
+	pub api_ip: std::net::IpAddr,
+
+	/// Designates HOST port for the API.
+	#[arg(long, env, default_value_t = 58868, value_parser = clap::value_parser!(u16).range(1..))]
+	pub api_port: u16,
+
+	/// List whitelisted IP addresses
+	///
+	/// Some API endpoints require elevated privileges, and should only come from certain IP
+	/// addresses. The format should be a comma-separated string of valid IP addresses, for example;
+	/// 127.0.0.1,0.0.0.0
+	#[arg(long, env, num_args = 0.., value_delimiter = ',', default_value = &"127.0.0.1")]
+	pub api_ip_whitelist: Vec&lt;std::net::IpAddr>,
+
+}
+</code></pre><p>Then I could just call <code>parse</code> on the struct.<pre><code data-lang=rs>let config = Config::parse();
+</code></pre><p>Easy. This gave me the flexibility to define values on production with environment variables (like in a container), override them with CLI args, and fall back to sensible defaults for development, all with minimal code.<p><a href=https://docs.rs/clap/latest/clap/ rel=external>Clap crate</a></article><script async crossorigin issue-term=pathname label=discussion repo=zernoshka/zernoshka.github.io src=https://utteranc.es/client.js theme=github-dark></script></div></section></main><footer><p>© 2026 · zernoshka, meaning little kernel in my ancestral language.</footer>

@@ -1,0 +1,35 @@
+<!doctype html><html lang=en-AU><head><meta charset=utf-8><meta content="width=device-width,initial-scale=1" name=viewport><meta content="light dark" name=color-scheme><title>Lodash notes - ~zern</title><meta content="The personal website for Zernoshka, a software engineer." name=description><meta content=Zernoshka name=author><link href=https://zern.dev/style.css rel=stylesheet><link href=https://zern.dev/favicon.svg rel=icon type=image/svg+xml><body><main><header><h1><a href=/ title=zern.dev> <span aria-hidden=true>~/</span>zernoshka<span aria-hidden=true> $ <span class=cursor>█</span></span> </a></h1></header><section class=section><div class=container><p class=subtitle><time>2025-02-24</time><h1 class=title>Lodash notes</h1><article id=post><h1 id=comparison-to-javascript-es6>Comparison to JavaScript ES6</h1><p>For most of my career, I've stuck with Javascript ES6 Array.prototype patterns for manipulating collections. These are for the most part, good enough.<p>However, there are some benefits to using Lodash; it performs much better with very high amounts of records, and its syntax can be more idiomatic.<h2 id=turn-a-record-into-an-array>Turn a record into an array</h2><p>I prefer to use Lodash with the <code>_.chain</code> function so that the syntax is similar to JS ES6 collection methods that I'm used to.<pre><code data-lang=ts>// ES6
+Object.values(data);
+
+// Lodash
+_.chain(data).values().value();
+</code></pre><h1 id=implicit-vs-explicit-chaining>Implicit vs explicit chaining</h1><p>A newer syntax allows the <code>chain</code> function to be implied, and the <code>.value()</code> to be dropped from the end.<p><strong>Explicit chaining with <code>_.chain(...)</code></strong><pre><code data-lang=ts>_.chain([]).uniq().sum().value();
+</code></pre><p><strong>Implicit chaining with <code>_(data)</code></strong><ul><li>Implicit chaining creates a <em>Lodash wrapper object</em> which must be unwrapped<li>A <em>chain-breaking method</em> like <code>sum()</code>, <code>max()</code>, or <code>find()</code> unwraps the value automatically, therefore <code>.value()</code> can be omitted.<li>A <em>chainable</em> method like <code>uniq()</code>, <code>map()</code>, <code>filter()</code> returns a <em>wrapped</em> value, and <code>.value()</code> is required to extract it.</ul><pre><code data-lang=ts>_(data).uniq().sum(); // Does not return a collection therefore omit .value()
+_(data).uniq().value(); // Returns a collection, therefore requires .value()
+</code></pre><p>While both chaining styles use <em>identical</em> lazy logic, and the difference is purely syntactic, it is recommended to use <code>_(data)</code> (implicit chaining) because it has cleaner syntax and is more idiomatic.<h2 id=lazy-evaluation>Lazy-evaluation</h2><p>By default, Lodash will attempt to use lazy evaluation.<p>Lazy evaluation uses these techniques to reduce the amount of iterations in an enumeration:<ul><li><strong>Pipelining</strong>: Applies all operations per element in a single pass.<li><strong>Short-circuiting</strong>: Some methods like <code>take()</code> stop iteration early.</ul><p>This results in <em>much</em> better performance on large collections.<p>There are certain functions that are incompatible with lazy-evaluation- if you use them, the lazy evaluation will be stopped, and eager evaluation used instead. Examples include <code>sortBy()</code>, <code>reverse()</code>, <code>each()</code>, <code>forEach()</code>, <code>head()</code>, and <code>last()</code>.<h1 id=debugging-lodash>Debugging Lodash</h1><p>The Lodash <code>tap</code> method calls a function on the collection, without affecting it. It is extremely useful for debugging, because you can move the <code>_.tap(console.log)</code> to any point in your Lodash chain to inspect it.<pre><code data-lang=ts>// ES6
+data.forEach((x) => {
+  console.log(x);
+  return x;
+});
+
+// Lodash
+_.chain(data).tap(console.log).value();
+</code></pre><h1 id=sorting>Sorting</h1><p>One reason to use Lodash is that ES6's <code>sort()</code> <a href=https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort#return_value rel=external>mutates the original array</a>, while Lodash's <code>sortBy</code> and <code>orderBy</code> return a new sorted array.<h2 id=sorting-by-date>Sorting by date</h2><blockquote><p>The use of JavaScript's <code>Date</code> object is the fastest way to blood on the floor.</blockquote><p>There are several problems with it; such as performance when working with large datasets, no timezone, and the fact that Dates are mutable (so any arithmetic performed on them permanently changes them).<p>For this reason, when sorting dates, I'm always sorting a string. Because sort works on alphanumeric values, sorting by date is usually as easy as sorting the strings.<h3 id=sort-by-date>Sort by date</h3><pre><code data-lang=ts>// ES6
+date.sort((a, b) => b.date.localeCompare(a.date));
+// Lodash
+_.chain(data).orderBy("date").value();
+</code></pre><h3 id=sort-by-optional-date>Sort by optional date</h3><pre><code data-lang=ts>// ES6
+data.sort((a, b) => {
+  const dateA = a.date || "";
+  const dateB = b.date || "";
+  return dateB.localeCompare(dateA);
+});
+// Lodash
+_.chain(data)
+  .sortBy((x) => x.date || "")
+  .reverse()
+  .value();
+</code></pre><h1 id=filtering>Filtering</h1><h2 id=filter-out-null-values>Filter out null values</h2><p>The <code>_.compact()</code> function can be used to remove nullish values from the collection.<pre><code data-lang=ts>_(data).compact();
+</code></pre><h2 id=filter-out-expired-dates>Filter out expired dates</h2><pre><code data-lang=ts>// Lodash
+_.chain(data).filter((x) => !x.date || x.date > new Date().toISOString());
+</code></pre></article><script async crossorigin issue-term=pathname label=discussion repo=zernoshka/zernoshka.github.io src=https://utteranc.es/client.js theme=github-dark></script></div></section></main><footer><p>© 2026 · zernoshka, meaning little kernel in my ancestral language.</footer>
